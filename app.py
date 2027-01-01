@@ -10,7 +10,7 @@ import streamlit as st
 from scopeguard.documents import render_change_order_html, render_change_order_markdown
 from scopeguard.engine import assess_scope_request, draft_diplomatic_reply
 from scopeguard.storage import ScopeGuardStore
-from scopeguard.waitlist_store import CUSTOMER_SEGMENTS, PRO_FEATURE_OPTIONS, WaitlistStore
+from scopeguard.waitlist_store import CONSENT_WORDING, CUSTOMER_SEGMENTS, PRO_FEATURE_OPTIONS, WaitlistStore
 
 st.set_page_config(
     page_title="ScopeGuard — Scope-Creep & Change-Order Generator",
@@ -255,11 +255,20 @@ ScopeGuard's core Change-Order generator is free to try. Join the **Pro Early-Ac
         )
         w_notes = st.text_input("Biggest scope-creep headache right now? (optional)", max_chars=250)
         w_consent = st.checkbox(
-            "I voluntarily consent to ScopeGuard storing my email and feature preferences solely to notify me about ScopeGuard Pro early access. No spam, never sold, delete anytime below.",
+            CONSENT_WORDING,
+            value=False,
+        )
+        w_mkt_opt_in = st.checkbox(
+            "(Optional) Also send me occasional ScopeGuard tips & product launch announcements. Unchecked by default; unsubscribe anytime.",
             value=False,
         )
         submitted_waitlist = st.form_submit_button("🚀 Request Pro Early Access", type="primary")
         if submitted_waitlist:
+            utm_src = "direct"
+            try:
+                utm_src = str(st.query_params.get("utm_source", "direct"))
+            except Exception:
+                pass
             res = waitlist.subscribe(
                 email=w_email,
                 segment=w_segment,
@@ -267,6 +276,9 @@ ScopeGuard's core Change-Order generator is free to try. Join the **Pro Early-Ac
                 willing_price_tier=w_tier,
                 consent_given=w_consent,
                 notes=w_notes,
+                marketing_opt_in=w_mkt_opt_in,
+                consent_wording=CONSENT_WORDING,
+                referral_source=utm_src,
             )
             if res["ok"]:
                 st.success("Thank you! You're on the ScopeGuard Pro Early-Access list. You will only hear from us when Pro opens.")
