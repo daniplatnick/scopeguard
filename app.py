@@ -10,6 +10,7 @@ import streamlit as st
 from scopeguard.documents import render_change_order_html, render_change_order_markdown
 from scopeguard.engine import assess_scope_request, draft_diplomatic_reply
 from scopeguard.storage import ScopeGuardStore
+from scopeguard.waitlist_store import CUSTOMER_SEGMENTS, PRO_FEATURE_OPTIONS, WaitlistStore
 
 st.set_page_config(
     page_title="ScopeGuard — Scope-Creep & Change-Order Generator",
@@ -19,6 +20,17 @@ st.set_page_config(
 
 DB_PATH = Path(__file__).resolve().parent / "scopeguard.db"
 store = ScopeGuardStore(DB_PATH)
+
+# Optional zero-cost Supabase persistent backend loaded strictly from Streamlit Secrets (never hardcoded)
+_sb_url = ""
+_sb_key = ""
+try:
+    _sb_url = str(st.secrets.get("SUPABASE_URL", ""))
+    _sb_key = str(st.secrets.get("SUPABASE_KEY", ""))
+except Exception:
+    pass
+
+waitlist = WaitlistStore(DB_PATH, supabase_url=_sb_url, supabase_key=_sb_key)
 
 st.title("🛡️ ScopeGuard")
 st.caption("Turn out-of-scope client requests into polite, billable Change Orders in 60 seconds.")
@@ -30,7 +42,14 @@ c2.metric("Approved Change Orders", metrics["approved_count"])
 c3.metric("Total Proposed Value", f"${metrics['total_proposed_usd']:,.2f}")
 c4.metric("Verified Margin Protected", f"${metrics['total_approved_margin_saved_usd']:,.2f}")
 
-tab1, tab2, tab3 = st.tabs(["1. Analyze Request & Generate Change Order", "2. Client Projects", "3. Change-Order Ledger"])
+tab1, tab2, tab3, tab4 = st.tabs(
+    [
+        "1. Analyze Request & Generate Change Order",
+        "2. Client Projects",
+        "3. Change-Order Ledger",
+        "⭐ 4. ScopeGuard Pro (Early Access)",
+    ]
+)
 
 with tab2:
     st.subheader("Create Project Scope Baseline")
@@ -205,3 +224,68 @@ with tab3:
             store.update_change_order_status(sel_co, new_status)
             st.success("Status updated.")
             st.rerun()
+
+with tab4:
+    st.subheader("⭐ ScopeGuard Pro — Early Access & Upgrade Interest")
+    st.markdown(
+        """
+**Protect more margin with zero CRM bloat.**  
+ScopeGuard's core Change-Order generator is free to try. Join the **Pro Early-Access** list to lock in founder pricing when Pro launches:
+
+| Plan | Target Price | Included |
+| :--- | :---: | :--- |
+| **Free Starter** | **$0/mo** | Core scope analyzer, 2 projects, standard HTML/Markdown Change Orders |
+| **Pro Freelancer** | **$15/mo** | Unlimited projects & Change Orders, custom branding/white-label PDF, client 1-click approval links, AI email/Slack detection |
+| **Boutique Agency** | **$29/mo** | Everything in Pro + multi-user agency team workspace & portfolio margin dashboard |
+"""
+    )
+
+    with st.form("pro_waitlist_form", clear_on_submit=True):
+        w_email = st.text_input("Work Email Address", placeholder="you@yourdomain.com")
+        col_s, col_p = st.columns(2)
+        w_segment = col_s.selectbox("Your Role / Business Type", CUSTOMER_SEGMENTS)
+        w_tier = col_p.selectbox(
+            "Which plan fits you best?",
+            ["$15/mo Pro Freelancer", "$29/mo Boutique Agency", "Interested in Free Tier Only"],
+        )
+        w_features = st.multiselect(
+            "Which Pro features would save you the most time or money?",
+            PRO_FEATURE_OPTIONS,
+            default=[PRO_FEATURE_OPTIONS[0], PRO_FEATURE_OPTIONS[2]],
+        )
+        w_notes = st.text_input("Biggest scope-creep headache right now? (optional)", max_chars=250)
+        w_consent = st.checkbox(
+            "I voluntarily consent to ScopeGuard storing my email and feature preferences solely to notify me about ScopeGuard Pro early access. No spam, never sold, delete anytime below.",
+            value=False,
+        )
+        submitted_waitlist = st.form_submit_button("🚀 Request Pro Early Access", type="primary")
+        if submitted_waitlist:
+            res = waitlist.subscribe(
+                email=w_email,
+                segment=w_segment,
+                requested_features=w_features,
+                willing_price_tier=w_tier,
+                consent_given=w_consent,
+                notes=w_notes,
+            )
+            if res["ok"]:
+                st.success("Thank you! You're on the ScopeGuard Pro Early-Access list. You will only hear from us when Pro opens.")
+            else:
+                st.error(res["error"])
+
+    with st.expander("🔒 Privacy Policy & Unsubscribe / Delete My Data"):
+        st.markdown(
+            """
+**Privacy Commitment:**
+- We collect only the email address, role, and feature preferences you voluntarily submit above.
+- Your information is **never sold, rented, or shared** with third parties and is never displayed publicly.
+- You can permanently delete your email and all associated preferences at any time using the form below.
+"""
+        )
+        del_email = st.text_input("Enter your email to unsubscribe and permanently delete your data", key="unsub_email")
+        if st.button("🗑️ Unsubscribe & Permanently Delete My Data"):
+            del_res = waitlist.unsubscribe_and_delete(del_email)
+            if del_res["ok"]:
+                st.info(del_res["message"])
+            else:
+                st.error(del_res["error"])
