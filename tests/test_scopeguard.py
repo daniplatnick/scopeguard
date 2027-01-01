@@ -1,10 +1,11 @@
-"""Automated unit and integration tests for ScopeGuard MVP."""
+"""Automated unit, privacy, and integration tests for ScopeGuard MVP."""
 
 from pathlib import Path
 
 from scopeguard.documents import render_change_order_html, render_change_order_markdown
 from scopeguard.engine import assess_scope_request, draft_diplomatic_reply
 from scopeguard.storage import ScopeGuardStore
+from scopeguard.waitlist_store import WaitlistStore
 
 
 def test_out_of_scope_assessment_and_pricing() -> None:
@@ -103,3 +104,46 @@ def test_storage_lifecycle_and_margin_tracking(tmp_path: Path) -> None:
     metrics = store.get_margin_metrics()
     assert metrics["approved_count"] == 1
     assert metrics["total_approved_margin_saved_usd"] == 720.0
+
+
+def test_pro_waitlist_consent_validation_and_deletion(tmp_path: Path) -> None:
+    wl = WaitlistStore(tmp_path / "wl.db")
+
+    # Consent is strictly mandatory
+    no_consent = wl.subscribe(
+        email="dev@example.com",
+        segment="Freelance Developer / Engineer",
+        requested_features=["Unlimited Projects & Change Orders"],
+        willing_price_tier="$15/mo Pro Freelancer",
+        consent_given=False,
+    )
+    assert no_consent["ok"] is False
+
+    # Invalid email rejected
+    bad_email = wl.subscribe(
+        email="not-an-email",
+        segment="Freelance Developer / Engineer",
+        requested_features=[],
+        willing_price_tier="$15/mo Pro Freelancer",
+        consent_given=True,
+    )
+    assert bad_email["ok"] is False
+
+    # Valid opt-in succeeds and updates aggregate stats without exposing emails
+    ok = wl.subscribe(
+        email="Founder@Agency.io",
+        segment="Small Agency Owner (2-15 staff)",
+        requested_features=["Client One-Click Approval Link & E-Signature"],
+        willing_price_tier="$29/mo Boutique Agency",
+        consent_given=True,
+    )
+    assert ok["ok"] is True
+    stats = wl.get_aggregate_stats()
+    assert stats["total_signups"] == 1
+    assert "founder@agency.io" not in str(stats).lower()
+
+    # Self-service unsubscribe permanently deletes the record
+    deleted = wl.unsubscribe_and_delete("founder@agency.io")
+    assert deleted["ok"] is True
+    assert deleted["deleted"] is True
+    assert wl.get_aggregate_stats()["total_signups"] == 0
