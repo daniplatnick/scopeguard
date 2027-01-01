@@ -149,10 +149,13 @@ class WaitlistStore:
                 headers=self._supabase_headers(),
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status not in (200, 201, 204):
-                    return {"ok": False, "error": f"Cloud storage returned HTTP {resp.status}"}
-            return {"ok": True, "mode": self.persistence_mode, "message": "Saved to Pro Early-Access waitlist."}
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    if resp.status not in (200, 201, 204):
+                        return {"ok": False, "error": f"Cloud storage returned HTTP {resp.status}"}
+                return {"ok": True, "mode": self.persistence_mode, "message": "Saved to Pro Early-Access waitlist."}
+            except Exception:
+                return {"ok": False, "error": "Temporary cloud storage error — please try again in a moment."}
 
         with self._conn() as conn:
             conn.execute(
@@ -188,10 +191,13 @@ class WaitlistStore:
                 headers=self._supabase_headers(),
                 method="DELETE",
             )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                if resp.status not in (200, 204):
-                    return {"ok": False, "error": f"Cloud deletion returned HTTP {resp.status}"}
-            return {"ok": True, "deleted": True, "message": "If that email was on our list, it has been permanently deleted."}
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    if resp.status not in (200, 204):
+                        return {"ok": False, "error": f"Cloud deletion returned HTTP {resp.status}"}
+                return {"ok": True, "deleted": True, "message": "If that email was on our list, it has been permanently deleted."}
+            except Exception:
+                return {"ok": False, "error": "Temporary cloud storage error — please try again in a moment."}
 
         with self._conn() as conn:
             cur = conn.execute("DELETE FROM pro_waitlist WHERE email = ?", (clean_email,))
